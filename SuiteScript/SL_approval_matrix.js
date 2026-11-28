@@ -1,0 +1,439 @@
+
+/**
+ * @NApiVersion 2.1
+ * @NScriptType Suitelet
+ *
+ * Approval Matrix Results Dashboard
+ */
+
+define([
+    'N/ui/serverWidget',
+    'N/query',
+    'N/log'
+], (serverWidget, query, log) => {
+
+    const PAGE_SIZE = 1000;
+
+    // --------------------------------------------------
+    // Main Suitelet
+    // --------------------------------------------------
+
+    function onRequest(context) {
+
+        try {
+
+            const request = context.request;
+            const params = request.parameters;
+
+            const subsidiary = params.custpage_subsidiary || '';
+            const recordType = params.custpage_recordtype || '';
+            const approver = params.custpage_approver || '';
+
+            const form = serverWidget.createForm({
+                title: 'Approval Matrix Results'
+            });
+
+            // --------------------------------------------------
+            // FILTERS
+            // --------------------------------------------------
+
+            const subsidiaryField = form.addField({
+                id: 'custpage_subsidiary',
+                type: serverWidget.FieldType.SELECT,
+                label: 'Subsidiary'
+            });
+
+            const recordTypeField = form.addField({
+                id: 'custpage_recordtype',
+                type: serverWidget.FieldType.SELECT,
+                label: 'Record Type'
+            });
+
+            const approverField = form.addField({
+                id: 'custpage_approver',
+                type: serverWidget.FieldType.SELECT,
+                label: 'Approver'
+            });
+
+            populateSubsidiaries(subsidiaryField);
+            populateRecordTypes(recordTypeField);
+            populateApprovers(approverField);
+
+            subsidiaryField.defaultValue = subsidiary;
+            recordTypeField.defaultValue = recordType;
+            approverField.defaultValue = approver;
+
+            form.addSubmitButton({
+                label: 'Apply Filters'
+            });
+
+            // --------------------------------------------------
+            // BUILD FILTERED QUERY
+            // --------------------------------------------------
+
+            let sql = `
+                SELECT
+                    ar.custrecord_sas_ar_subsidiary AS subsidiary,
+                    s.name AS subsidiary_name,
+
+                    ar.id AS approval_rule_internal_id,
+                    ar.name AS approval_rule,
+
+                    BUILTIN.DF(
+                        ar.custrecord_sas_ar_record_name
+                    ) AS record_name,
+
+                    ar.custrecord_sas_ar_priority AS priority,
+
+                    ar.custrecord_sas_ar_generallimit
+                        AS record_amount_limit,
+
+                    BUILTIN.DF(
+                        am.custrecord_sas_am_approvertype
+                    ) AS approver_type,
+
+                    CASE
+                        WHEN e.entityid LIKE 'EM%'
+                        THEN e.entityid || ' ' ||
+                             e.firstname || ' ' || e.lastname
+                        ELSE e.entityid
+                    END AS approver,
+
+                    am.custrecord_sas_am_minapprovalamount
+                        AS min_approval_amount,
+
+                    am.custrecord_sas_am_maxapprovalamount
+                        AS max_approval_amount,
+
+                    ss.name AS saved_search_name,
+                    ss.id AS saved_search_internal_id
+
+                FROM CUSTOMRECORD_SAS_APPROVALMATRIX am
+
+                JOIN CUSTOMRECORD_SAS_APPROVALRULE ar
+                    ON ar.id = am.custrecord_sas_am_approvalrule
+
+                JOIN SUBSIDIARY s
+                    ON s.id = ar.custrecord_sas_ar_subsidiary
+
+                JOIN SavedSearch ss
+                    ON ss.id = ar.custrecord_sas_ar_savedsearchfilter
+
+                LEFT JOIN employee e
+                    ON e.id = am.custrecord_sas_am_approver
+
+                WHERE am.isinactive = 'F'
+                AND ar.isinactive = 'F'
+            `;
+
+            const sqlParams = [];
+
+            // Subsidiary filter
+            if (subsidiary) {
+                sql += `
+                    AND ar.custrecord_sas_ar_subsidiary = ?
+                `;
+                sqlParams.push(Number(subsidiary));
+            }
+
+            // Record Type filter
+            if (recordType) {
+                sql += `
+                    AND ar.custrecord_sas_ar_record_name = ?
+                `;
+                sqlParams.push(Number(recordType));
+            }
+
+            // Approver filter
+            if (approver) {
+                sql += `
+                    AND am.custrecord_sas_am_approver = ?
+                `;
+                sqlParams.push(Number(approver));
+            }
+
+            sql += `
+                ORDER BY
+                    ar.custrecord_sas_ar_priority,
+                    ar.id,
+                    am.id
+            `;
+
+            // --------------------------------------------------
+            // PAGINATION
+            // --------------------------------------------------
+
+            const pagedData = query.runSuiteQLPaged({
+                query: sql,
+                params: sqlParams,
+                pageSize: PAGE_SIZE
+            });
+
+            const totalResults = pagedData.count;
+            const totalPages = pagedData.pageRanges.length;
+
+            const pageField = form.addField({
+                id: 'custpage_page',
+                type: serverWidget.FieldType.SELECT,
+                label: 'Page'
+            });
+
+            const currentPage = Math.min(
+                Math.max(
+                    parseInt(params.custpage_page || '0', 10) || 0,
+                    0
+                ),
+                Math.max(totalPages - 1, 0)
+            );
+
+            const pagesToDisplay = Math.max(totalPages, 1);
+
+            for (let i = 0; i < pagesToDisplay; i++) {
+                pageField.addSelectOption({
+                    value: String(i),
+                    text: 'Page ' + (i + 1)
+                });
+            }
+
+            pageField.defaultValue = String(currentPage);
+
+            // --------------------------------------------------
+            // RESULTS SUBLIST
+            // --------------------------------------------------
+
+            const sublist = form.addSublist({
+                id: 'custpage_results',
+                type: serverWidget.SublistType.LIST,
+                label: 'Approval Matrix Results'
+            });
+
+            const columns = [
+                ['subsidiary_name', 'Subsidiary'],
+                ['approval_rule_internal_id', 'Rule Internal ID'],
+                ['approval_rule', 'Approval Rule'],
+                ['record_name', 'Record Type'],
+                ['priority', 'Priority'],
+                ['record_amount_limit', 'Record Amount Limit'],
+                ['approver_type', 'Approver Type'],
+                ['approver', 'Approver'],
+                ['min_approval_amount', 'Minimum Approval'],
+                ['max_approval_amount', 'Maximum Approval'],
+                ['saved_search_name', 'Saved Search'],
+                ['saved_search_internal_id', 'Saved Search ID']
+            ];
+
+            columns.forEach(column => {
+
+                sublist.addField({
+                    id: 'custpage_' + column[0],
+                    type: serverWidget.FieldType.TEXT,
+                    label: column[1]
+                });
+
+            });
+
+            // --------------------------------------------------
+            // LOAD RESULTS
+            // --------------------------------------------------
+
+            if (totalResults > 0) {
+
+                const page = pagedData.fetch({
+                    index: currentPage
+                });
+
+                const results = page.data.asMappedResults();
+
+                results.forEach((result, index) => {
+
+                    columns.forEach(column => {
+
+                        const value = result[column[0]];
+
+                        if (value !== null &&
+                            value !== undefined &&
+                            value !== '') {
+
+                            sublist.setSublistValue({
+                                id: 'custpage_' + column[0],
+                                line: index,
+                                value: String(value)
+                            });
+
+                        }
+
+                    });
+
+                });
+
+            }
+
+            // --------------------------------------------------
+            // SUMMARY
+            // --------------------------------------------------
+
+            const summary = form.addField({
+                id: 'custpage_summary',
+                type: serverWidget.FieldType.INLINEHTML,
+                label: ' '
+            });
+
+            summary.defaultValue =
+                '<div style="padding:12px 0;font-size:14px;">' +
+                '<b>Total Results:</b> ' + totalResults +
+                ' &nbsp; | &nbsp; ' +
+                '<b>Current Page:</b> ' +
+                (currentPage + 1) + ' of ' + pagesToDisplay +
+                '</div>';
+
+            context.response.writePage(form);
+
+        } catch (e) {
+
+            log.error({
+                title: 'Approval Matrix Suitelet Error',
+                details: e
+            });
+
+            context.response.write(
+                'Error loading Approval Matrix Results: ' + e.message
+            );
+
+        }
+
+    }
+
+    // --------------------------------------------------
+    // SUBSIDIARY DROPDOWN
+    // --------------------------------------------------
+
+    function populateSubsidiaries(field) {
+
+        field.addSelectOption({
+            value: '',
+            text: 'All Subsidiaries'
+        });
+
+        const sql = `
+            SELECT DISTINCT
+                s.id,
+                s.name
+            FROM CUSTOMRECORD_SAS_APPROVALRULE ar
+            JOIN SUBSIDIARY s
+                ON s.id = ar.custrecord_sas_ar_subsidiary
+            WHERE ar.isinactive = 'F'
+            ORDER BY s.name
+        `;
+
+        const results = query.runSuiteQL({
+            query: sql
+        }).asMappedResults();
+
+        results.forEach(row => {
+
+            field.addSelectOption({
+                value: String(row.id),
+                text: String(row.name)
+            });
+
+        });
+
+    }
+
+    // --------------------------------------------------
+    // RECORD TYPE DROPDOWN
+    // --------------------------------------------------
+
+    function populateRecordTypes(field) {
+
+        field.addSelectOption({
+            value: '',
+            text: 'All Record Types'
+        });
+
+        const sql = `
+            SELECT DISTINCT
+                ar.custrecord_sas_ar_record_name AS id,
+                BUILTIN.DF(
+                    ar.custrecord_sas_ar_record_name
+                ) AS name
+
+            FROM CUSTOMRECORD_SAS_APPROVALRULE ar
+
+            WHERE ar.isinactive = 'F'
+            AND ar.custrecord_sas_ar_record_name IS NOT NULL
+
+            ORDER BY name
+        `;
+
+        const results = query.runSuiteQL({
+            query: sql
+        }).asMappedResults();
+
+        results.forEach(row => {
+
+            field.addSelectOption({
+                value: String(row.id),
+                text: String(row.name)
+            });
+
+        });
+
+    }
+
+    // --------------------------------------------------
+    // APPROVER DROPDOWN
+    // --------------------------------------------------
+
+    function populateApprovers(field) {
+
+        field.addSelectOption({
+            value: '',
+            text: 'All Approvers'
+        });
+
+        const sql = `
+            SELECT DISTINCT
+                e.id,
+
+                CASE
+                    WHEN e.entityid LIKE 'EM%'
+                    THEN e.entityid || ' ' ||
+                         e.firstname || ' ' || e.lastname
+                    ELSE e.entityid
+                END AS approver
+
+            FROM CUSTOMRECORD_SAS_APPROVALMATRIX am
+
+            JOIN CUSTOMRECORD_SAS_APPROVALRULE ar
+                ON ar.id = am.custrecord_sas_am_approvalrule
+
+            JOIN employee e
+                ON e.id = am.custrecord_sas_am_approver
+
+            WHERE am.isinactive = 'F'
+            AND ar.isinactive = 'F'
+
+            ORDER BY approver
+        `;
+
+        const results = query.runSuiteQL({
+            query: sql
+        }).asMappedResults();
+
+        results.forEach(row => {
+
+            field.addSelectOption({
+                value: String(row.id),
+                text: String(row.approver)
+            });
+
+        });
+
+    }
+
+    return {
+        onRequest: onRequest
+    };
+
+});
