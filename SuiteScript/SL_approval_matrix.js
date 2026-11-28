@@ -159,7 +159,7 @@ define([
 
             sql += `
                 ORDER BY
-                    ar.custrecord_sas_ar_priority,
+                    ar.custrecord_sas_ar_priority ASC,
                     ar.id,
                     am.id
             `;
