@@ -1,0 +1,26 @@
+
+Reference Fields
+<refFields type="HSBC UK International">
+<refField id="custrecord_2663_statement_name" label="Company Name" mandatory="true" />
+<refField id="custrecord_2663_bank_comp_id" label="HSBC ID" helptext="Enter your ABC Number" mandatory="true" />
+<refField id="custrecord_2663_bic" label="Swift Code/BIC" mandatory="false" helptext="Enter the bank's Business Identifier Code (BIC), also called SWIFT code (eight or 11 characters)"/>
+<refField id="custrecord_2663_branch_num" label="Sort Code" mandatory="true" helptext="Enter your 6 digit Sort Code"/>
+<refField id="custrecord_2663_iban" label="IBAN" helptext="Enter your company's International Bank Account Number (IBAN)." />
+<refField id="custrecord_2663_acct_num" label="Account Number" mandatory="true" helptext="Enter your 8 digit Account Number" />
+<refField id="custrecord_2663_bank_address1" label="Company Street Name" mandatory="true" />
+<refField id="custrecord_2663_bank_city" label="Company City" mandatory="true" />
+<refField id="custrecord_2663_bank_state" label="Company County" mandatory="true" />
+<refField id="custrecord_2663_bank_zip" label="Company Post Code" mandatory="true" />
+<refField id="custrecord_2663_bank_country" label="Company Country" mandatory="true" />
+</refFields>
+
+
+Entity Reference Fields
+<refFields type="HSBC UK International">
+<refField id="custrecord_2663_entity_country" label="Country" mandatory="true" />
+<refField id="custrecord_2663_entity_acct_no" label="Account Number" mandatory="false" helptext="Enter a value for Account Number. At least one of fields - Account Number and IBAN must be populated."/>
+<refField id="custrecord_2663_entity_branch_no" label="Bank Code" mandatory="false" helptext="Enter a value for Bank Code. At least one of fields - Bank Code and SWIFT/BIC Code must be populated. Preferably use value for SWIFT/BIC Code if available."/>
+<refField id="custrecord_2663_entity_bic" label="Swift/BIC Code" mandatory="false" helptext="Enter a value for SWIFT/BIC Code. At least one of fields - Bank Code and SWIFT/BIC Code must be populated. Preferably use value for SWIFT/BIC Code if available."/>
+<refField id="custrecord_2663_entity_iban" label="IBAN" mandatory="false" helptext="Enter a value for IBAN. At least one of fields - Account Number and IBAN must be populated."/>
+<refField id="custrecord_2663_entity_bank_fee_code" label="Bank Fee Code" mandatory="true" helptext="Select a value for Bank Fee Code."/>
+</refFields>
